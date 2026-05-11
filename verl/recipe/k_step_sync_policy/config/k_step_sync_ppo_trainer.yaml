@@ -1,0 +1,74 @@
+hydra:
+  searchpath:
+    - file://verl/trainer/config
+
+defaults:
+  - ppo_trainer
+  - _self_
+
+# K-step sync policy config (recipe/k_step_sync_policy/)
+k_step_sync:
+  # Sync rollouter <- trainer weights every K trainer mini-batch updates.
+  k: 16
+
+  # BatchQueue capacity, measured in #train_batches. Rollouter blocks when
+  # full; trainer blocks when empty. Default 2 = one in-flight + one ready.
+  queue_maxsize: 2
+
+  # What to do when sync fires while rollouter is generating.
+  # Only "finish_current" is implemented (no partial_resume).
+  on_sync_in_flight: finish_current
+
+  # How trainer pulls batches from queue. Only "fifo" is implemented.
+  # ("version_match" / "min_version" reserved for future variants.)
+  consume_strategy: fifo
+
+  # Whether to use rollout-time logprobs (instead of trainer recomputing).
+  # Mirrors fully_async_policy's switch.
+  use_rollout_log_probs: True
+
+# Rollout (separate GPU pool from trainer)
+rollout:
+  nnodes: 1
+  n_gpus_per_node: 4
+  # n: number of responses per prompt (>1 for grpo / posneg)
+  n: 4
+  # Total samples to roll out before stopping. -1 = match trainer's total_training_steps.
+  total_rollout_steps: -1
+  # Validation cadence (every N parameter syncs)
+  test_freq: -1
+
+# Trainer (separate GPU pool from rollout)
+trainer:
+  nnodes: 1
+  n_gpus_per_node: 4
+
+# Force AsyncLLM mode at the rollout engine level (required for live weight broadcast)
+actor_rollout_ref:
+  # Disable hybrid_engine: rollout and actor live in different worker groups,
+  # not colocated. param_sync handles weight transfer via NCCL.
+  # NOTE: this MUST live at actor_rollout_ref.hybrid_engine (top level), NOT
+  # actor_rollout_ref.rollout.hybrid_engine -- the upstream schema reads it here.
+  hybrid_engine: False
+  rollout:
+    mode: async
+  actor:
+    use_rollout_log_probs: ${oc.select:k_step_sync.use_rollout_log_probs, True}
+    # APO log-ratio coefficient. Pulled from data.beta2 so users only set ONE
+    # config path for both V* temperature (data.beta1) and squared log-ratio
+    # coefficient (data.beta2). The actor reads this value verbatim.
+    beta2: ${data.beta2}
+
+data:
+  # gen_batch_size of 1 is fully_async-style streaming. We use full train_batch_size.
+  gen_batch_size: ${data.train_batch_size}
+
+  # ============================================================
+  # Unified APO knobs (set on the launch command line):
+  #   data.beta1 -> V* soft-Bellman temperature (read by both rl_dataset
+  #                  and our k_step_rollouter._inject_apo_vstar)
+  #   data.beta2 -> APO squared log-ratio coefficient (auto-propagated to
+  #                  actor_rollout_ref.actor.beta2 via interpolation above)
+  # ============================================================
+  beta1: 1.0
+  beta2: 1.0e-2

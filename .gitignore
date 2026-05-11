@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Logs / outputs
+logs/
+verl/wandb/
+verl/outputs/
+*.log
+
+# Large eval parquet files (>100MB, exceed GitHub limit)
+data/deepscaler_qwen3_1.7b_eval/
+data/math_qwen3_1.7b_eval/
+
+# Env / editor
+.venv/
+venv/
+.env
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
